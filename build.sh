@@ -8,26 +8,37 @@ echo "Cleaning previous builds..."
 rm -rf dist/
 rm -rf src/ragents_frontend/frontend_build
 
-# Check if Next.js build exists
-if [ ! -d "../.next" ]; then
-    echo "Error: Next.js build not found at ../.next"
-    echo "Please run 'npm run build' in the project root first"
+# Check if Vite frontend source exists
+if [ ! -d "../ragents-frontend" ]; then
+    echo "Error: Vite frontend source not found at ../ragents-frontend"
+    echo "Please ensure the ragents-frontend directory exists"
     exit 1
 fi
 
-# Copy Next.js production build
-echo "Copying Next.js production build..."
-mkdir -p src/ragents_frontend/frontend_build
-cp -r ../.next src/ragents_frontend/frontend_build/.next
+# Build Vite frontend
+echo "Building Vite frontend..."
+cd ../ragents-frontend
 
-# Copy public assets if they exist
-if [ -d "../public" ]; then
-    echo "Copying public assets..."
-    cp -r ../public src/ragents_frontend/frontend_build/public
+# Install dependencies if needed
+if [ ! -d "node_modules" ]; then
+    echo "Installing frontend dependencies..."
+    npm install
 fi
 
+# Build the frontend
+echo "Running Vite build..."
+npm run build
+
+# Return to package directory
+cd ../ragents_frontend
+
+# Copy Vite production build
+echo "Copying Vite production build..."
+mkdir -p src/ragents_frontend/frontend_build
+cp -r ../ragents-frontend/dist/* src/ragents_frontend/frontend_build/
+
 # Build the package
-echo "Building package..."
+echo "Building Python package..."
 uv build
 
 echo "✓ Package built successfully!"
