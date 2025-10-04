@@ -1,4 +1,4 @@
-"""FastAPI server to serve the RAGents frontend."""
+"""FastAPI server to serve the RAGents Vite frontend."""
 
 from pathlib import Path
 from typing import Optional
@@ -8,14 +8,14 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse
 import uvicorn
 
-from . import FRONTEND_BUILD_DIR, NEXT_BUILD_DIR, PUBLIC_DIR
+from . import FRONTEND_BUILD_DIR
 
 
 def create_app(
     frontend_build_dir: Optional[Path] = None,
 ) -> FastAPI:
     """
-    Create a FastAPI app that serves the Next.js frontend.
+    Create a FastAPI app that serves the Vite frontend.
 
     Args:
         frontend_build_dir: Path to the frontend build directory. If None, uses the bundled build.
@@ -30,13 +30,12 @@ def create_app(
     )
 
     build_path = frontend_build_dir or FRONTEND_BUILD_DIR
-    next_path = build_path / ".next"
-    public_path = build_path / "public"
 
-    if not next_path.exists():
+    if not build_path.exists():
         raise RuntimeError(
-            f"Next.js build not found at {next_path}. "
-            "Make sure the frontend is built and included in the package."
+            f"Frontend build not found at {build_path}. "
+            "Make sure the frontend is built and included in the package. "
+            "Run: cd ../ragents-frontend && npm install && npm run build"
         )
 
     # Health check endpoint
@@ -45,40 +44,52 @@ def create_app(
         return {
             "status": "ok",
             "frontend_build_path": str(build_path),
-            "next_build_exists": next_path.exists(),
-            "public_exists": public_path.exists()
+            "build_exists": build_path.exists()
         }
 
-    # Serve Next.js static files from /_next
-    static_path = next_path / "static"
-    if static_path.exists():
-        app.mount("/_next/static", StaticFiles(directory=str(static_path)), name="next_static")
+    # Mount static assets from Vite build
+    assets_path = build_path / "assets"
+    if assets_path.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_path)), name="assets")
 
-    # Serve public assets if they exist
-    if public_path.exists():
-        app.mount("/public", StaticFiles(directory=str(public_path)), name="public")
+    # Serve the main index.html for the root
+    @app.get("/")
+    async def serve_root():
+        """Serve the Vite index.html."""
+        index_file = build_path / "index.html"
+        if not index_file.exists():
+            return HTMLResponse(
+                content="""
+                <html>
+                    <head><title>RAGents Frontend</title></head>
+                    <body>
+                        <h1>RAGents Frontend</h1>
+                        <p>Frontend build not found. Please build the frontend first.</p>
+                        <p>Run: <code>cd ../ragents-frontend && npm install && npm run build</code></p>
+                        <p>Build path: {}</p>
+                    </body>
+                </html>
+                """.format(str(build_path)),
+                status_code=404
+            )
+        return FileResponse(str(index_file))
 
-    # Catch-all route to serve the Next.js app
+    # Catch-all route to serve static files or fall back to index.html (for SPA routing)
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str):
-        """Serve the Next.js frontend for all routes."""
-        # For now, return a simple response
-        # In production, you'd use Next.js standalone server or export
-        return HTMLResponse("""
-            <html>
-                <head><title>RAGents Frontend</title></head>
-                <body>
-                    <h1>RAGents Frontend</h1>
-                    <p>Next.js build is bundled. To serve properly, you need to:</p>
-                    <ol>
-                        <li>Use Next.js standalone output mode, or</li>
-                        <li>Use static export (next export), or</li>
-                        <li>Run Next.js server directly via Node.js</li>
-                    </ol>
-                    <p>Build path: {}</p>
-                </body>
-            </html>
-        """.format(str(build_path)))
+        """Serve static files or fall back to index.html for client-side routing."""
+        file_path = build_path / full_path
+
+        # If file exists, serve it
+        if file_path.exists() and file_path.is_file():
+            return FileResponse(str(file_path))
+
+        # Otherwise, serve index.html for client-side routing (SPA)
+        index_file = build_path / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+
+        return HTMLResponse(content="Not Found", status_code=404)
 
     return app
 
